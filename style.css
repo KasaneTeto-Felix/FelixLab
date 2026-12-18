@@ -27,7 +27,14 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
-html { scroll-behavior: smooth; }
+/* scroll instan saat pindah tab:Smooth scroll + animasi kartu bareng = jank di HP 2GB */
+html { scroll-behavior: auto; background: #f6f1e7; }
+html.theme-dark {
+    color-scheme: dark;
+    background: #0d1420;
+    scrollbar-width: thin;
+    scrollbar-color: #324765 transparent;
+}
 
 body {
     margin: 0;
@@ -898,97 +905,91 @@ footer a:hover { color: var(--rose); }
    DARK MODE — tinta jadi terang, kertas jadi malam
    semua border/shadow otomatis terbalik karena pakai var(--ink)
    ========================================================== */
-body.theme-dark {
-    /* palet malam bersih: batu arang hangat-netral (bukan cokelat lumpur),
-       kontras amber oranye tetap nyala — semacam YouTube dark, tapi tetap zine.
+html.theme-dark body {
+    /* palet malam BIRU: navy tenang + aksen biru langit. Nggak ada kuning/oranye,
+       tapi zine tetap kerasa dari outline tipis + shadow gelap yang rapi.
        --muted penting: timestamp/@username/hint/deskripsi SEMUA pakai ini —
        dulu #99948b di atas card cuma ~3.4:1 = "tulisan nyatu" pelakunnya */
-    --paper:   #15151a;
-    --ink:     #eae6de;
-    --muted:   #a59f94;
-    --card:    #1e1e22;
-    --accent:  #ff8a4d;
-    --accent-d:#ffab7e;
-    --honey:   #eac96b;
+    --paper:   #0d1420;
+    --ink:     #e8eef8;
+    --muted:   #9fb0c8;
+    --card:    #151f2e;
+    --accent:  #6aa6ff;
+    --accent-d:#9cc4ff;
+    --honey:   #8fb8ff;   /* token lama dipakai banyak tempat → kini biru di malam */
     --rose:    #ff7272;
     --green:   #5fd090;
-    --blue:    #82b3ff;
+    --blue:    #7fb0ff;
     /* backplate terang DI BELAKANG avatar/SVG transparan — kalau nggak,
-       bot svg berwarna gelap + gambar PNG transparan nyatu sama kartu hitam */
-    --ava-bg:  #f2ecdf;
+       bot svg berwarna gelap + gambar PNG transparan nyatu sama kartu gelap */
+    --ava-bg:  #e8f0ff;
     /* browser dirender widget bawaan (date/autocomplete/file-picker/scrollbar)
        pakai skema gelap → teks & angka native nggak lagi hitam-nyatu */
     color-scheme: dark;
-    /* dulu: border & shadow ikut var(--ink) terang → outline krem dan shadow
-       GLOW krem di semua kartu (sumber "goofy" paling besar). Di malam,
-       zine tetap terlihat dari BORDER tipis + SHADOW hitam yang tenang: */
-    --bd:      1.5px solid color-mix(in srgb, var(--ink) 48%, transparent);
-    --sh:      4px 4px 0 rgba(0,0,0,.5);
-    --sh-sm:   2px 2px 0 rgba(0,0,0,.42);
+    --bd:      1.5px solid color-mix(in srgb, var(--ink) 40%, transparent);
+    --sh:      4px 4px 0 rgba(0, 4, 12, .6);
+    --sh-sm:   2px 2px 0 rgba(0, 4, 12, .5);
 }
 /* dot-grid kertas di-dim jadi 5% — pola masih ada tapi nggak berisik */
-body.theme-dark {
+html.theme-dark body {
     background: var(--paper);
     background-image: radial-gradient(circle, color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1.4px);
     background-size: 22px 22px;
 }
 
 /* pastel permukaan terang → versi malam */
-body.theme-dark .chip-act.on,
-body.theme-dark .admin-act.take,
-body.theme-dark .user-caret button.danger:hover,
-body.theme-dark .cmt-toggle.on { background: color-mix(in srgb, var(--ink) 10%, var(--card)); }
-body.theme-dark .admin-act.blue { background: color-mix(in srgb, var(--blue) 20%, var(--card)); }
-body.theme-dark .admin-act.give { background: color-mix(in srgb, var(--green) 20%, var(--card)); }
-body.theme-dark .set-opt.on { color: #1b1b1f; }
-body.theme-dark .p-tag {
+html.theme-dark body .chip-act.on,
+html.theme-dark body .admin-act.take,
+html.theme-dark body .user-caret button.danger:hover,
+html.theme-dark body .cmt-toggle.on { background: color-mix(in srgb, var(--ink) 10%, var(--card)); }
+html.theme-dark body .admin-act.blue { background: color-mix(in srgb, var(--blue) 20%, var(--card)); }
+html.theme-dark body .admin-act.give { background: color-mix(in srgb, var(--green) 20%, var(--card)); }
+html.theme-dark body .set-opt.on { color: #0d1420; }
+html.theme-dark body .p-tag {
     background: color-mix(in srgb, var(--honey) 16%, var(--card));
-    color: #f2d685;                                  /* dulu honey token — kurang kontras di pill mini */
+    color: #a9c8ff;
     border-color: color-mix(in srgb, var(--honey) 55%, transparent);
 }
-body.theme-dark .admin-act.cur { opacity: .62; }     /* dulu .45 — hilang di malam */
+html.theme-dark body .admin-act.cur { opacity: .62; }     /* dulu .45 — hilang di malam */
 /* badge malam: ikon sedikit dinaikkan kecerahannya biar tetap pop di dark */
-body.theme-dark .badge.b-blue { color: #8cbaff; }
-body.theme-dark .badge.b-green { color: #6fdd9f; }
-body.theme-dark .perm-badge.ok { background: color-mix(in srgb, var(--green) 16%, var(--card)); color: var(--green); }
-body.theme-dark .perm-badge.warn { background: color-mix(in srgb, var(--honey) 16%, var(--card)); color: var(--honey); }
-body.theme-dark .status-strip.warn { color: var(--honey); }
-/* teks di atas warna terang = tidak boleh krem (noseringan) — SEMUA bg honey tetap kuning di malam → teks/ikon di atasnya WAJIB gelap.
-   dulu: teks ikut var(--ink) krem di atas kuning = washed = "ikon/angka gak keliatan" */
-body.theme-dark .brand-badge,
-body.theme-dark .topbar-inner .tabbtn.active,
-body.theme-dark .sort-chip.on,
-body.theme-dark .tag-opt.on,
-body.theme-dark .res-tag,
-body.theme-dark .att-dl,
-body.theme-dark .bnav.active,
-body.theme-dark .auth-tab.active,
-body.theme-dark .user-caret button:hover { color: #1b1b1f; }
-body.theme-dark .att-dl { border-color: rgba(0,0,0,.45); }
-body.theme-dark .hero {
-    color: #1b1b1f;                                  /* judul & paragraf hero inherit */
-    border-color: #1b1b1f;
-    box-shadow: 6px 6px 0 rgba(0,0,0,.5);
+html.theme-dark body .badge.b-blue { color: #8cbaff; }
+html.theme-dark body .badge.b-green { color: #6fdd9f; }
+html.theme-dark body .perm-badge.ok { background: color-mix(in srgb, var(--green) 16%, var(--card)); color: var(--green); }
+html.theme-dark body .perm-badge.warn { background: color-mix(in srgb, var(--honey) 16%, var(--card)); color: var(--accent-d); }
+html.theme-dark body .status-strip.warn { color: var(--accent-d); }
+/* teks di atas permukaan biru terang = WAJIB navy gelap (bukan krem, biar nggak washed) */
+html.theme-dark body .brand-badge,
+html.theme-dark body .topbar-inner .tabbtn.active,
+html.theme-dark body .sort-chip.on,
+html.theme-dark body .tag-opt.on,
+html.theme-dark body .res-tag,
+html.theme-dark body .att-dl,
+html.theme-dark body .bnav.active,
+html.theme-dark body .auth-tab.active,
+html.theme-dark body .user-caret button:hover { color: #0d1420; }
+html.theme-dark body .att-dl { border-color: rgba(0, 10, 25, .5); }
+html.theme-dark body .hero {
+    color: #0d1420;                                  /* judul & paragraf hero inherit */
+    border-color: #0d1420;
+    box-shadow: 6px 6px 0 rgba(0, 4, 12, .6);
 }
-body.theme-dark .att-name i { color: #ff9a63; }      /* ikon kertas lampiran tetap hangat */
-body.theme-dark ::selection { background: var(--accent); color: #15151a; }
-/* anak-anak hero yang duduk di bg CARD (bukan honey) → inherit gelap dari .hero
-   bikin teks gelap-di-kartu-gelap. Kembalikan cream: */
-body.theme-dark .kicker,
-body.theme-dark .sticker-speech,
-body.theme-dark .sticker:not(.sticker-mini) { color: var(--ink); }
-/* putih di atas oranye malam #ff8a4d = washed → teks gelap (tetap reads) */
-body.theme-dark .btn-accent,
-body.theme-dark .ico-news,
-body.theme-dark .ico-comm,
-body.theme-dark .ico-res { color: #1b1b1f; }
-body.theme-dark .btn-danger { background: var(--card); }
-body.theme-dark .display mark { background: linear-gradient(transparent 58%, rgba(255,122,56,.32)); }
-/* JANGAN kasih warna krem ke paragraf hero — hero bg tetap honey di dark,
-   teksnya wajib gelap (dulu rgba krem .72 di atas kuning = washed banget) */
-body.theme-dark input::placeholder,
-body.theme-dark textarea::placeholder { color: #9a9285; }
-body.theme-dark .img-fail { background: rgba(255,255,255,.04); border-color: rgba(234,230,222,.28); }
+html.theme-dark body .att-name i { color: #8fb8ff; }      /* ikon lampiran ikut aksen biru */
+html.theme-dark body ::selection { background: var(--accent); color: #0d1420; }
+/* anak-anak hero yang duduk di bg CARD (bukan biru) → inherit gelap dari .hero
+   bikin teks gelap-di-kartu-gelap. Kembalikan terang: */
+html.theme-dark body .kicker,
+html.theme-dark body .sticker-speech,
+html.theme-dark body .sticker:not(.sticker-mini) { color: var(--ink); }
+html.theme-dark body .btn-accent,
+html.theme-dark body .ico-news,
+html.theme-dark body .ico-comm,
+html.theme-dark body .ico-res { color: #0d1420; }
+html.theme-dark body .btn-danger { background: var(--card); }
+html.theme-dark body .display mark { background: linear-gradient(transparent 58%, rgba(255,255,255,.55) 58%); }
+/* hero bg biru, teksnya navy — jangan pakai krem di sini */
+html.theme-dark body input::placeholder,
+html.theme-dark body textarea::placeholder { color: #8fa1ba; }
+html.theme-dark body .img-fail { background: rgba(143,184,255,.05); border-color: rgba(232,238,248,.22); }
 
 /* transisi lembut saat switch tema */
 body.theme-fade .card,
@@ -1016,11 +1017,13 @@ body.theme-fade #topbar {
 .set-opt i { font-size: 17px; }
 .set-opt.on { background: var(--honey); }
 .set-info {
-    font-size: 11.5px; color: var(--muted); line-height: 1.55;
+    font-size: 12.5px; color: var(--muted); line-height: 1.6;
     margin: 4px 0 2px;
-    display: flex; gap: 7px; align-items: flex-start;
+    display: flex; gap: 8px; align-items: flex-start;
 }
-.set-info i { margin-top: 2px; }
+.set-info i { margin-top: 3px; flex-shrink: 0; }
+/* text node langsung di flex jadi beberapa item & spasi aneh — span bikin wrap rapi */
+.set-info span { min-width: 0; }
 
 /* ===== cookie consent bar ===== */
 #consentBar {
@@ -1131,5 +1134,305 @@ body.theme-fade #topbar {
 .rate-star.on { color: var(--honey); }
 
 /* dark: bintang honey cukup terang, chip rx kontras */
-body.theme-dark .rate-star { color: color-mix(in srgb, var(--ink) 45%, transparent); }
-body.theme-dark .rate-stat i { color: var(--honey); }
+html.theme-dark body .rate-star { color: color-mix(in srgb, var(--ink) 45%, transparent); }
+html.theme-dark body .rate-stat i { color: var(--honey); }
+
+/* ==========================================================
+   POLISH TERAKHIR — fokus jelas + malam lebih berlapis
+   (tanpa backdrop-filter / efek mahal yang bikin scroll tersendat)
+   ========================================================== */
+:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+}
+input:focus-visible, textarea:focus-visible { outline-offset: 1px; }
+
+html.theme-dark body {
+    --card-line: rgba(200, 220, 255, .20);
+    --night-shadow: rgba(0, 4, 12, .65);
+    background-color: #0b111b;
+    background-image:
+        radial-gradient(820px 380px at 8% -8%, rgba(106, 166, 255, .14), transparent 65%),
+        radial-gradient(700px 320px at 92% 4%, rgba(143, 184, 255, .10), transparent 65%),
+        radial-gradient(circle, color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1.4px);
+    background-size: auto, auto, 22px 22px;
+    scrollbar-width: thin;
+    scrollbar-color: #324765 transparent;
+}
+html.theme-dark ::-webkit-scrollbar { width: 10px; height: 10px; }
+html.theme-dark ::-webkit-scrollbar-track { background: transparent; }
+html.theme-dark ::-webkit-scrollbar-thumb {
+    background: #324765;
+    border: 2px solid #0b111b;
+    border-radius: 99px;
+}
+
+html.theme-dark body #topbar {
+    background: #0d1420;
+    box-shadow: 0 6px 18px rgba(0, 4, 12, .35);
+}
+html.theme-dark body .bottom-nav {
+    background: #0d1420;
+    box-shadow: 0 -6px 18px rgba(0, 4, 12, .35);
+}
+html.theme-dark body .card:not(.muted),
+html.theme-dark body .modal,
+html.theme-dark body .postbox {
+    border-color: var(--card-line);
+    box-shadow: var(--sh), inset 0 1px 0 rgba(200, 220, 255, .055);
+}
+html.theme-dark body .cmt-row,
+html.theme-dark body .admin-row,
+html.theme-dark body .img-fail {
+    border-color: var(--card-line);
+}
+
+/* hero biru: tetap terang & ceria, tanpa setetes kuning pun */
+html.theme-dark body .hero {
+    color: #0d1420;
+    background: linear-gradient(135deg, #d6e7ff 0%, #9cc4ff 52%, #6aa6ff 100%);
+    border-color: var(--night-shadow);
+    box-shadow: 6px 6px 0 var(--night-shadow), 0 18px 42px rgba(0, 4, 12, .38);
+}
+html.theme-dark body .hero-copy p { color: rgba(13, 20, 32, .78); }
+html.theme-dark body .sticker {
+    border-color: var(--card-line);
+    box-shadow: var(--sh);
+}
+
+html.theme-dark body .btn-ink {
+    background: #e8f0ff;
+    color: #0d1420;
+    border-color: rgba(0, 10, 25, .55);
+    box-shadow: 3px 3px 0 var(--night-shadow);
+}
+html.theme-dark body .btn-accent { box-shadow: 3px 3px 0 var(--night-shadow); }
+html.theme-dark body .status-strip.ok { box-shadow: 0 0 0 3px rgba(95, 208, 144, .12); }
+html.theme-dark body .set-opt.on { box-shadow: 0 0 0 3px rgba(106, 166, 255, .24); }
+
+html.theme-dark body .overlay { background: rgba(3, 7, 14, .78); }
+html.theme-dark body .modal {
+    box-shadow: 8px 8px 0 rgba(0, 4, 12, .7), 0 24px 60px rgba(0, 4, 12, .5);
+}
+@media (max-width: 640px) {
+    html.theme-dark body .modal { box-shadow: 0 -2px 0 rgba(0, 4, 12, .75); }
+}
+
+/* ==========================================================
+   PALETTE CEPAT — akses instan tanpa menyentuh database
+   ========================================================== */
+#quickBtn i { color: var(--accent-d); }
+.quick-search { margin-bottom: 10px; }
+.quick-search i { color: var(--accent-d); }
+.quick-list {
+    display: grid; gap: 6px;
+    max-height: 46vh; overflow-y: auto;
+    padding-right: 2px;
+}
+.quick-item {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    text-align: left; padding: 10px 12px;
+    background: var(--paper); color: var(--ink);
+    border: 2px solid color-mix(in srgb, var(--ink) 22%, transparent);
+    border-radius: 12px;
+    font: 600 13px var(--body);
+    transition: background .12s, border-color .12s, transform .1s;
+}
+.quick-item i { width: 20px; text-align: center; color: var(--accent-d); flex-shrink: 0; }
+.quick-item .q-label { flex: 1; min-width: 0; }
+.quick-item .q-hint {
+    font: 600 10px var(--mono); color: var(--muted);
+    white-space: nowrap; flex-shrink: 0;
+}
+.quick-item:hover, .quick-item.on {
+    background: var(--honey); border-color: var(--ink);
+    transform: translateX(2px);
+}
+.quick-item:hover i, .quick-item.on i,
+.quick-item:hover .q-hint, .quick-item.on .q-hint { color: inherit; }
+html.theme-dark body .quick-item:hover,
+html.theme-dark body .quick-item.on { color: #0d1420; border-color: var(--accent); }
+.quick-empty {
+    padding: 24px 10px; text-align: center;
+    color: var(--muted); font-size: 12.5px;
+}
+
+/* ==========================================================
+   MODE FOKUS — matikan dekorasi, biarkan konten yang bicara
+   (cookie fx_focus, murni preferensi perangkat)
+   ========================================================== */
+body.focus-mode .hero-art,
+body.focus-mode .sticker,
+body.focus-mode .kicker-dot { display: none; }
+body.focus-mode .hero {
+    background: var(--card); color: var(--ink);
+    border-color: color-mix(in srgb, var(--ink) 30%, transparent);
+    box-shadow: none; transform: none; padding: 24px;
+}
+body.focus-mode .hero-copy p { color: var(--muted) !important; }
+body.focus-mode .display mark { background: none; color: var(--ink); }
+/* spesifikasinya harus menang rules html.theme-dark body .hero di atas */
+html.theme-dark body.focus-mode .hero {
+    background: var(--card); color: var(--ink);
+    border-color: var(--card-line);
+}
+html.theme-dark body.focus-mode .display mark { color: var(--ink); }
+body.focus-mode .card { box-shadow: none; }
+body.focus-mode .btn,
+body.focus-mode .chip-act,
+body.focus-mode .sort-chip,
+body.focus-mode .tag-opt,
+body.focus-mode .admin-act { box-shadow: none; }
+body.focus-mode .feed > .post-card:nth-child(odd),
+body.focus-mode .feed > .post-card:nth-child(even),
+body.focus-mode .p-tag,
+body.focus-mode .stamp,
+body.focus-mode .res-tag { transform: none; }
+body.focus-mode .feed > *,
+body.focus-mode .res-grid > *,
+body.focus-mode .c-sec:not(.hidden),
+body.focus-mode .cmt-row,
+body.focus-mode .loader-line { animation: none !important; }
+body.focus-mode #quickBtn i { transform: scale(1.18); }
+
+/* maskot lokal & fallback punya latar kuning → geser ke biru di malam */
+html.theme-dark body .sticker-ava img,
+html.theme-dark body img[src*="yt-profile"],
+/* avatar yang tersimpan di bucket juga bisa kuning → geser ke biru (tanpa ubah Supabase) */
+html.theme-dark body .p-ava:not([src*="dicebear"]) {
+    filter: hue-rotate(172deg) saturate(.9);
+}
+
+/* ==========================================================
+   AUTH / POST FAB / HEMAT STORAGE
+   ========================================================== */
+.auth-body { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+/* dulu tombol Google ikut padding .btn.sm dari header → kesan sempit di modal */
+.btn-google {
+    width: 100%; min-height: 52px; padding: 14px 18px;
+    font-size: 15px; gap: 12px;
+    background: #fff; color: #1f1f1f;
+    border-radius: 14px;
+}
+.btn-google .btn-ico { width: 22px; height: 22px; }
+/* .modal .btn.w-full di media query HP min-height:44px → perlu menang */
+#authModal .btn-google { min-height: 52px; }
+html.theme-dark body .btn-google {
+    background: #f5f8ff; color: #111827;
+    border-color: rgba(0, 10, 25, .5);
+}
+
+.post-upload-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.post-upload-row .btn { flex: 1; }
+#postFileChip { margin-top: 2px; }
+
+#saverToggle.on {
+    background: var(--honey); color: #1b1b1f;
+    border-color: var(--ink);
+}
+html.theme-dark body #saverToggle.on { color: #0d1420; border-color: var(--accent); }
+
+/* tombol apung +: cuma kelihatan di Community */
+.post-fab {
+    position: fixed; right: 18px; bottom: 24px; z-index: 58;
+    width: 58px; height: 58px; border-radius: 18px;
+    display: grid; place-items: center;
+    background: var(--honey); color: #1b1b1f;
+    border: var(--bd); box-shadow: var(--sh);
+    font-size: 26px;
+    opacity: 0; pointer-events: none;
+    transform: translateY(24px) scale(.85);
+    transition: opacity .18s ease, transform .18s cubic-bezier(.2,.7,.3,1);
+}
+.post-fab.show { opacity: 1; pointer-events: auto; transform: none; }
+.post-fab.show.locked { opacity: .72; }
+.post-fab:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
+html.theme-dark body .post-fab { color: #0d1420; border-color: var(--accent); }
+@media (max-width: 860px) {
+    .post-fab { right: 14px; bottom: calc(86px + env(safe-area-inset-bottom)); }
+}
+
+/* ==========================================================
+   RETENSI: progres baca, balik ke atas, kartu harian, skeleton
+   ========================================================== */
+html { --scroll-p: 0; }
+#scrollProgress {
+    position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 95;
+    background: var(--accent); transform: scaleX(var(--scroll-p, 0));
+    transform-origin: left center; pointer-events: none;
+}
+.back-top {
+    position: fixed; right: 88px; bottom: 24px; z-index: 58;
+    width: 44px; height: 44px; border-radius: 14px;
+    display: grid; place-items: center;
+    background: var(--card); color: var(--ink);
+    border: var(--bd); box-shadow: var(--sh-sm); font-size: 14px;
+    opacity: 0; pointer-events: none; transform: translateY(10px);
+    transition: opacity .18s ease, transform .18s ease;
+}
+.back-top.show { opacity: 1; pointer-events: auto; transform: none; }
+.back-top:active { transform: translate(2px, 2px); }
+@media (max-width: 860px) {
+    .back-top { right: 76px; bottom: calc(86px + env(safe-area-inset-bottom)); }
+}
+
+.daily-card {
+    margin-top: 18px; padding: 18px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--honey) 15%, var(--card)), var(--card));
+    border-radius: var(--r);
+}
+.daily-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.daily-kicker {
+    display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    font: 800 10.5px var(--mono); letter-spacing: .08em; color: var(--accent-d);
+}
+.daily-card p {
+    margin: 12px 0 14px; max-width: 70ch;
+    font: 700 15px/1.55 var(--head); color: var(--ink);
+}
+.daily-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.icon-btn.sm { width: 34px; height: 34px; font-size: 12px; }
+
+.skeleton-wrap { display: grid; gap: 14px; }
+.skeleton-wrap.res { grid-template-columns: repeat(3, 1fr); }
+.skeleton-wrap.cmt { gap: 8px; }
+@media (max-width: 860px) { .skeleton-wrap.res { grid-template-columns: 1fr; } }
+.skeleton-card {
+    background: var(--card); border: var(--bd); border-radius: var(--r);
+    padding: 16px; display: grid; gap: 10px; box-shadow: var(--sh-sm);
+}
+.skeleton-card span {
+    display: block; height: 12px; border-radius: 6px;
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--ink) 7%, transparent) 25%,
+        color-mix(in srgb, var(--ink) 16%, transparent) 37%,
+        color-mix(in srgb, var(--ink) 7%, transparent) 63%);
+    background-size: 400% 100%;
+    animation: shimmer 1.4s linear infinite;
+}
+.skeleton-card span:nth-child(1) { width: 38%; height: 16px; }
+.skeleton-card span:nth-child(2) { width: 100%; }
+.skeleton-card span:nth-child(3) { width: 68%; }
+@keyframes shimmer { to { background-position: -400% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton-card span { animation: none; } }
+
+/* kartu sedikit "hidup" saat di-hover, tapi diam di Mode Fokus */
+@media (prefers-reduced-motion: no-preference) {
+    .info-card, .res-card, .post-card {
+        transition: translate .18s cubic-bezier(.2,.7,.3,1), box-shadow .18s ease;
+    }
+    .info-card:hover, .res-card:hover, .post-card:hover {
+        translate: 0 -3px;
+        box-shadow: 6px 7px 0 color-mix(in srgb, var(--ink) 55%, transparent);
+    }
+    html.theme-dark body .info-card:hover,
+    html.theme-dark body .res-card:hover,
+    html.theme-dark body .post-card:hover {
+        box-shadow: 6px 7px 0 rgba(0, 4, 12, .7);
+    }
+    .linklike:hover i.fa-arrow-right { transform: translateX(3px); }
+    .linklike i.fa-arrow-right { transition: transform .14s ease; }
+}
+body.focus-mode .info-card:hover,
+body.focus-mode .res-card:hover,
+body.focus-mode .post-card:hover { translate: none; box-shadow: none; }

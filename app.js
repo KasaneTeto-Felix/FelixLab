@@ -10,6 +10,10 @@ let activeTab = 'home';
 const liked = new Set();
 let postsById = {};
 let rtChannel = null;
+/* antrean refresh realtime: digabung (debounce) & ditunda saat tab tidak aktif */
+const pendingRefresh = new Map();
+const refreshTimers = {};
+let pendingPostImage = null;   // gambar post yang baru di-upload (tmp:true → dibersihkan kalau batal)
 
 /* Kredensial rilis (UILTIN — jangan dibagikan supaya tidak ditimpa) */
 const DEFAULT_URL = 'https://bsydwicfqlfzrglvcwyf.supabase.co';
@@ -17,13 +21,56 @@ const DEFAULT_KEY = 'sb_publishable_ntfn_HEdWfyLNlWTKJ50OQ_ews-Flh0';
 
 /* Gaya avatar dicebear yang bisa dipilih user */
 const AVATAR_STYLES = ['bottts', 'bottts-neutral', 'avataaars', 'big-smile', 'fun-emoji', 'identicon', 'thumbs', 'adventurer', 'micah', 'notionists'];
-/* backgroundColor=… : bot SVG banyak yang body-nya GELAP → di dark mode nyatu
-   dengan kartu hitam. Kasih latar honey sesuai gaya zine = selalu terbaca */
-const dicebear = (style, seed) => `https://api.dicebear.com/7.x/${style}/svg?seed=${seed || 'user'}&backgroundColor=ffd84d,ffdf7e,ffe9a3,ffd9b3`;
+/* backgroundColor=… : bot SVG banyak yang body-nya gelap → perlu backplate terang.
+   Light = honey zine; Dark = biru (supaya nggak ada kuning yang menyalahi tema). */
+const AVATAR_BG_LIGHT = 'ffd84d,ffdf7e,ffe9a3,ffd9b3';
+const AVATAR_BG_DARK  = 'cfe3ff,9cc4ff,6aa6ff,d6e7ff';
+const avatarBg = () => document.documentElement.classList.contains('theme-dark') ? AVATAR_BG_DARK : AVATAR_BG_LIGHT;
+const dicebear = (style, seed) => `https://api.dicebear.com/7.x/${style}/svg?seed=${seed || 'user'}&backgroundColor=${avatarBg()}`;
+const FAVICON_DARK = 'data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+    '<rect width="64" height="64" rx="14" fill="#6aa6ff"/>' +
+    '<text x="32" y="44" text-anchor="middle" font-family="sans-serif" font-size="38" font-weight="800" fill="#0d1420">F</text></svg>');
+function tintDicebearAvatars() {
+    try {
+        const bg = avatarBg();
+        document.querySelectorAll('img[src*="api.dicebear.com"]').forEach(img => {
+            const u = new URL(img.src);
+            if (u.pathname.includes('/7.x/') && u.searchParams.get('backgroundColor') !== bg) {
+                u.searchParams.set('backgroundColor', bg);
+                img.src = u.toString();
+            }
+        });
+    } catch (e) {}
+}
+/* feed/profil di-render belakangan (dari DB) → pantau node baru, tetap biru */
+function watchAvatarTint() {
+    try {
+        const obs = new MutationObserver(muts => {
+            const hit = muts.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && (
+                n.matches?.('img[src*="api.dicebear.com"]') || n.querySelector?.('img[src*="api.dicebear.com"]')
+            )));
+            if (hit) tintDicebearAvatars();
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+    } catch (e) {}
+}
+function applyFavicon(dark) {
+    const icon = document.querySelector('link[rel="icon"]');
+    if (icon) icon.href = dark ? FAVICON_DARK : 'assets/yt-profile.png';
+}
 
 /* ============ Init ============ */
 document.addEventListener('DOMContentLoaded', () => {
-    applyTheme(savedTheme());
+    applyTheme(savedTheme(), false);   // HTML sudah pakai tema yang benar sejak sebelum paint
+    applyFocusMode(savedFocus(), false);
+    applySaverMode(savedSaver(), false);
+    watchAvatarTint();
+    renderDaily();
+    updateHeroGreeting();
+    updateScrollChrome();
+    window.addEventListener('scroll', queueScrollChrome, { passive: true });
+    window.addEventListener('resize', queueScrollChrome);
     /* Banner cookie cuma MUNCUL SEKALI: sekali tersaji, tanda fx_banner
        terpasang — tidak mengganggu setiap kali memuat ulang.
        Pengguna tetap bisa berubah pikiran kapanpun di Setelan ⚙️ */
@@ -32,10 +79,16 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('consentBar').classList.remove('hidden');
     }
     try {
-        matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-            if (savedTheme() === 'auto') applyTheme('auto');
-        });
+        const mq = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
+        if (mq) {
+            const onSystemTheme = () => { if (savedTheme() === 'auto') applyTheme('auto', false); };
+            if (mq.addEventListener) mq.addEventListener('change', onSystemTheme);
+            else if (mq.addListener) mq.addListener(onSystemTheme);   // Safari lawas
+        }
     } catch (e) {}
+
+    // balik ke tab → jalankan refresh yang sempat ditunda (hemat baterai & request)
+    document.addEventListener('visibilitychange', flushPendingRefresh);
 
     // semua tombol [data-tab] mengganti tab
     document.querySelectorAll('[data-tab]').forEach(btn => {
@@ -46,9 +99,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.overlay').forEach(ov => {
         ov.addEventListener('click', (e) => { if (e.target === ov) closeModal(ov.id); });
     });
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') document.querySelectorAll('.overlay.open').forEach(ov => closeModal(ov.id));
-    });
+    document.addEventListener('keydown', handleGlobalKeys);
 
     renderAuthBar();
     updatePermBadge();
@@ -61,9 +112,12 @@ async function initDb() {
     if (!window.supabase) { setConn('off'); return; }
     try {
         sb = window.supabase.createClient(DEFAULT_URL, DEFAULT_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
-        const { error } = await sb.from('profiles').select('id').limit(1);
-        if (error) throw error;
-        setConn('on');
+        /* probe koneksi jalan PARALEL dengan data utama — dulu probe jadi gerbang
+           sehingga halaman nunggu satu roundtrip ekstra sebelum isi apa pun */
+        const probe = sb.from('profiles').select('id').limit(1).then(({ error }) => {
+            if (error) throw error;
+            setConn('on');
+        });
         let lastAuth = null, authTimer = null;
         sb.auth.onAuthStateChange((ev, s) => {
             // TOKEN_REFRESHED muncul tiap beberapa menit — abaikan biar nggak re-render
@@ -86,8 +140,8 @@ async function initDb() {
         if (session?.user) await loadProfile(session.user);
         renderAuthBar();
         updatePermBadge();
-        await loadFeed('community');   // feed utama: load ini doang saat startup
-        await loadResources();
+        // feed utama + resource diambil bareng, bukan antre
+        await Promise.all([probe, loadFeed('community'), loadResources()]);
         setupRealtime();
     } catch (e) {
         console.error(e);
@@ -149,55 +203,90 @@ function toast(msg, err = false) {
     clearTimeout(toast._t);
     toast._t = setTimeout(() => el.classList.add('hidden'), 3000);
 }
-function copyLink(txt, msg) {
+async function copyLink(txt, msg) {
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(txt);
+            toast(msg || 'Disalin');
+            return;
+        }
+    } catch (e) { /* permissions bisa ditolak → pakai fallback di bawah */ }
     const t = document.createElement('input'); t.value = txt;
     document.body.appendChild(t); t.select(); document.execCommand('copy'); document.body.removeChild(t);
     toast(msg || 'Disalin');
 }
-/* ============ Cookie helpers (Local-object 365 hari, SameSite=Lax) ============ */
+/* ============ Cookie helpers (Local-object 365 hari, SameSite=Lax) ============
+   Semua akses storage dibungkus: mode privat / cookie mati nggak boleh bikin JS berhenti. */
 function setCookie(name, val) {
-    document.cookie = `${name}=${encodeURIComponent(val)}; max-age=31536000; path=/; SameSite=Lax`;
+    try { document.cookie = `${name}=${encodeURIComponent(val)}; max-age=31536000; path=/; SameSite=Lax`; } catch (e) {}
 }
 function getCookie(name) {
-    const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
-    return m ? decodeURIComponent(m[1]) : '';
+    try {
+        const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+        return m ? decodeURIComponent(m[1]) : '';
+    } catch (e) { return ''; }
 }
-function delCookie(name) { document.cookie = `${name}=; max-age=0; path=/; SameSite=Lax`; }
+function delCookie(name) { try { document.cookie = `${name}=; max-age=0; path=/; SameSite=Lax`; } catch (e) {} }
+function safeGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function safeRemove(key) { try { localStorage.removeItem(key); } catch (e) {} }
 
 /* ============ Tema (dark/light/auto — disimpan COOKIE, SELALU) ============
    FILOSOFI SIMPEL (fix "bridak berantakan"):
    - Tema itu cookie FUNGSIONAL, persis YouTube: kamu memilih → diingat. Poin.
    - fx_consent cuma CATATAN jawaban di banner (cookie wajib, biar nggak ditanya ulang).
-   - Nggak ada drama "cookie ditolak → setelan hilang". Hapus preferensi = reset total. */
+   - Nggak ada drama "cookie ditolak → setelan hilang". Hapus preferensi = reset total.
+   - CEPAT:Inline script di <head> sudah melukis tema sebelum CSS. Di sini cuma
+     menyamakan state + mengubah warna saat pengguna benar-benar memilih. */
 const THEME_KEY = 'fx_theme';
+const THEME_MODES = ['light', 'dark', 'auto'];
+const THEME_COLORS = { light: '#f6f1e7', dark: '#0d1420' };
 function savedTheme() {
-    const c = getCookie('fx_theme');
-    if (c) return c;
-    const legacy = localStorage.getItem(THEME_KEY);         // migrasi setting lama → cookie
-    if (legacy) { setCookie('fx_theme', legacy); localStorage.removeItem(THEME_KEY); return legacy; }
+    const c = getCookie(THEME_KEY);
+    if (THEME_MODES.includes(c)) return c;
+    const legacy = safeGet(THEME_KEY);                      // migrasi setting lama → cookie
+    if (THEME_MODES.includes(legacy)) {
+        setCookie(THEME_KEY, legacy); safeRemove(THEME_KEY);
+        return legacy;
+    }
     return 'auto';
 }
-function systemDark() { return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; }
+function systemDark() { return !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); }
+function paintTheme(mode, dark) {
+    const root = document.documentElement;
+    root.dataset.themeMode = mode;
+    root.classList.toggle('theme-dark', dark);
+    root.style.colorScheme = dark ? 'dark' : 'light';
+    root.style.backgroundColor = THEME_COLORS[dark ? 'dark' : 'light'];
+    document.body?.classList.toggle('theme-dark', dark);
+    const meta = document.getElementById('themeColorMeta');
+    if (meta) meta.setAttribute('content', THEME_COLORS[dark ? 'dark' : 'light']);
+    applyFavicon(dark);
+    tintDicebearAvatars();
+    document.querySelectorAll('.set-opt').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+}
 function applyTheme(t, persist = true) {
-    if (persist) setCookie('fx_theme', t);   // cookie fungsional — selalu disimpan
-    const dark = t === 'dark' || (t === 'auto' && systemDark());
-    document.body.classList.toggle('theme-dark', dark);
-    document.querySelectorAll('.set-opt').forEach(b => b.classList.toggle('on', b.dataset.mode === t));
+    const mode = THEME_MODES.includes(t) ? t : 'auto';
+    const dark = mode === 'dark' || (mode === 'auto' && systemDark());
+    const root = document.documentElement;
+    const already = root.dataset.themeMode === mode && root.classList.contains('theme-dark') === dark;
+    if (persist && !already) setCookie(THEME_KEY, mode);     // tulis cookie HANYA saat pilihan berubah
+    paintTheme(mode, dark);
 }
 function setTheme(t) {
-    document.body.classList.add('theme-fade');
+    const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduce) document.body.classList.add('theme-fade');
     applyTheme(t);
     toast(t === 'auto' ? 'Tema ikut setting HP' : t === 'dark' ? 'Dark mode menyala 🌙' : 'Light mode siang terang ☀️');
-    setTimeout(() => document.body.classList.remove('theme-fade'), 500);
+    setTimeout(() => document.body.classList.remove('theme-fade'), reduce ? 0 : 420);
 }
 function openSettings() {
-    applyTheme(savedTheme(), true);
+    applyTheme(savedTheme(), false);
     // label status di modal — jujur & simpel
     const st = document.getElementById('consentStatus');
     if (st) {
         const mode = consentMode();
         const stx = mode === '1' ? 'diterima' : mode === '0' ? 'ditolak' : 'belum dipilih';
-        st.innerHTML = '<i class="fa-solid fa-cookie-bite"></i> Temamu selalu diingat lewat cookie fungsional (365 hari). Jawaban banner cookie: <b>' + stx + '</b>.';
+        st.innerHTML = '<i class="fa-solid fa-cookie-bite"></i><span>Temamu selalu diingat lewat cookie fungsional (365 hari). Jawaban banner cookie: <b>' + stx + '</b>.</span>';
     }
     openModal('settingsModal');
 }
@@ -224,14 +313,202 @@ function rejectConsent() {
 function openPrivacy() { openModal('privacyModal'); }
 function resetMySettings() {
     if (!confirm('Hapus semua preferensi (tema & izin cookie) di perangkat ini?')) return;
-    delCookie('fx_theme'); delCookie('fx_consent'); delCookie('fx_banner');
-    localStorage.removeItem(THEME_KEY);
+    delCookie('fx_theme'); delCookie('fx_consent'); delCookie('fx_banner'); delCookie('fx_focus'); delCookie('fx_saver');
+    safeRemove(THEME_KEY);
     // visual balik ke "ikut sistem" TANPA re-nge-set cookie (bug lama: hapus tapi langsung keisi lagi)
     document.body.classList.remove('theme-fade');
-    document.body.classList.toggle('theme-dark', systemDark());
-    document.querySelectorAll('.set-opt').forEach(b => b.classList.toggle('on', b.dataset.mode === 'auto'));
+    applyTheme('auto', false);
+    closeModal('settingsModal');
     document.getElementById('consentBar').classList.remove('hidden');
     toast('Preferensi bersih — kembali ke default');
+}
+
+/* ============ Mode Fokus (cookie fx_focus, TANPA Supabase) ============
+   Matikan sticker/animasi/shadow dekoratif supaya konten lebih tenang dibaca. */
+function savedFocus() { return getCookie('fx_focus') === '1'; }
+function applyFocusMode(on, persist = true) {
+    if (persist) setCookie('fx_focus', on ? '1' : '0');
+    document.body.classList.toggle('focus-mode', !!on);
+}
+function toggleFocus() {
+    const on = !document.body.classList.contains('focus-mode');
+    applyFocusMode(on);
+    toast(on ? 'Mode fokus nyala — dekorasi disembunyikan' : 'Mode fokus mati — welcome back, zine!');
+}
+
+/* ============ Hemat Storage (cookie fx_saver, TANPA Supabase) ============
+   Tetap semua fitur upload, cuma gambar dikompres lebih agresif & file
+   temporary lebih rajin dibersihkan. Nggak ada tabel/bucket baru. */
+function savedSaver() { return getCookie('fx_saver') !== '0'; }   // default: ON (aman untuk kuota)
+function applySaverMode(on, persist = true) {
+    if (persist) setCookie('fx_saver', on ? '1' : '0');
+    document.body.classList.toggle('saver-mode', !!on);
+    const label = document.getElementById('saverLabel');
+    if (label) label.textContent = on ? 'AKTIF' : 'MATI';
+    const btn = document.getElementById('saverToggle');
+    if (btn) btn.classList.toggle('on', !!on);
+}
+function toggleSaver() {
+    const next = !document.body.classList.contains('saver-mode');
+    applySaverMode(next);
+    toast(next ? 'Hemat Storage aktif — upload lebih ringan' : 'Hemat Storage mati — kualitas asli dipakai');
+}
+/* satu tempat aturan ukuran gambar, biar avatar/post/komentar konsisten */
+function imageBudget(kind) {
+    const saver = document.body.classList.contains('saver-mode');
+    if (kind === 'avatar')  return saver ? [384, .70] : [512, .82];
+    if (kind === 'post')    return saver ? [960, .62] : [1400, .78];
+    if (kind === 'comment') return saver ? [960, .62] : [1280, .80];
+    return [1280, .80];
+}
+
+/* ============ Palette Cepat (Ctrl/⌘ + K) ============
+   Cmd-K ala GitHub/Linear: lompat tab, ganti tema, salin link, dll.
+   Semua aksi dijalankan di browser — nol query Supabase tambahan. */
+const QUICK_ACTIONS = [
+    { label: 'Buka Home', hint: 'Navigasi', icon: 'fa-house', run: () => switchTab('home') },
+    { label: 'Buka News', hint: 'Navigasi', icon: 'fa-newspaper', run: () => switchTab('news') },
+    { label: 'Buka Community', hint: 'Navigasi', icon: 'fa-users', run: () => switchTab('community') },
+    { label: 'Buka Resources', hint: 'Navigasi', icon: 'fa-download', run: () => switchTab('resources') },
+    { label: 'Aktifkan dark mode (biru)', hint: 'Tampilan', icon: 'fa-moon', run: () => setTheme('dark') },
+    { label: 'Pakai light mode', hint: 'Tampilan', icon: 'fa-sun', run: () => setTheme('light') },
+    { label: 'Ikuti tema HP', hint: 'Tampilan', icon: 'fa-wand-magic-sparkles', run: () => setTheme('auto') },
+    { label: () => document.body.classList.contains('focus-mode') ? 'Matikan Mode Fokus' : 'Aktifkan Mode Fokus',
+      hint: 'Khas Felix Lab', icon: 'fa-compress', run: toggleFocus },
+    { label: () => document.body.classList.contains('saver-mode') ? 'Matikan Hemat Storage' : 'Aktifkan Hemat Storage',
+      hint: 'Kuota Supabase', icon: 'fa-leaf', run: toggleSaver },
+    { label: 'Salin link halaman', hint: 'Bagikan', icon: 'fa-link', run: () => copyLink(location.href, 'Link halaman disalin') },
+    { label: 'Kebijakan privasi', hint: 'Info', icon: 'fa-shield-halved', run: openPrivacy },
+    { label: 'Hapus preferensi perangkat', hint: 'Reset', icon: 'fa-broom', run: resetMySettings }
+];
+let quickVisible = [];
+const quickLabel = (a) => typeof a.label === 'function' ? a.label() : a.label;
+
+function renderQuickList(query = '') {
+    const list = document.getElementById('quickList');
+    if (!list) return;
+    const kw = (query || '').trim().toLowerCase();
+    quickVisible = QUICK_ACTIONS.filter(a => `${quickLabel(a)} ${a.hint}`.toLowerCase().includes(kw));
+    list.innerHTML = quickVisible.length
+        ? quickVisible.map((a, i) => `
+            <button type="button" class="quick-item ${i === 0 ? 'on' : ''}" data-qi="${i}" onclick="runQuick(${i})">
+                <i class="fa-solid ${a.icon}"></i>
+                <span class="q-label">${esc(quickLabel(a))}</span>
+                <span class="q-hint">${esc(a.hint)}</span>
+            </button>`).join('')
+        : '<div class="quick-empty">Nggak ada aksi yang cocok…</div>';
+}
+function setQuickSearch(v) { renderQuickList(v); }
+function openQuick() {
+    const input = document.getElementById('quickInput');
+    if (input) input.value = '';
+    renderQuickList('');
+    openModal('quickModal');
+    requestAnimationFrame(() => input?.focus());
+}
+function moveQuickSelection(delta) {
+    const items = [...document.querySelectorAll('#quickList .quick-item')];
+    if (!items.length) return;
+    let cur = items.findIndex(el => el.classList.contains('on'));
+    if (cur < 0) cur = delta > 0 ? -1 : 0;
+    const next = (cur + delta + items.length) % items.length;
+    items.forEach((el, i) => el.classList.toggle('on', i === next));
+    items[next].scrollIntoView({ block: 'nearest' });
+}
+function runQuick(i) {
+    const action = quickVisible[i];
+    if (!action) return;
+    closeModal('quickModal');
+    setTimeout(() => action.run(), 60);
+}
+function handleGlobalKeys(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault(); openQuick(); return;
+    }
+    const typing = e.target && e.target.matches?.('input, textarea, [contenteditable="true"]');
+    if (e.key === '/' && !typing && !document.querySelector('.overlay.open')) {
+        e.preventDefault(); openQuick(); return;
+    }
+    if (e.key === 'Escape') {
+        document.querySelectorAll('.overlay.open').forEach(ov => closeModal(ov.id));
+        return;
+    }
+    if (!document.getElementById('quickModal')?.classList.contains('open')) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); moveQuickSelection(e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const items = [...document.querySelectorAll('#quickList .quick-item')];
+        const idx = items.findIndex(el => el.classList.contains('on'));
+        runQuick(idx < 0 ? 0 : idx);
+    }
+}
+/* ============ Hero personal + tantangan harian (tanpa Supabase) ============ */
+function updateHeroGreeting() {
+    const el = document.getElementById('heroGreet');
+    if (!el) return;
+    const h = new Date().getHours();
+    const part = h < 11 ? 'pagi' : h < 15 ? 'siang' : h < 18 ? 'sore' : 'malam';
+    const u = me();
+    el.textContent = u?.name
+        ? `Halo ${u.name.split(/\s+/)[0]}, ${part}!`
+        : `Selamat ${part}, yuk ngoprek bareng`;
+}
+const DAILY_IDEAS = [
+    { text: 'Pamerin build MCPE paling hemat RAM kamu — cukup 1 screenshot + 1 baris trik.', tag: 'BUILD' },
+    { text: 'Buka Resources, pilih shader favoritmu, lalu kasih rating jujur bintang 1–5.', tag: 'RESOURCE' },
+    { text: 'Tanya satu hal yang paling bikin bingung soal mod MCPE. Jangan takut dasar-dasar!', tag: 'DISKUSI' },
+    { text: 'Racik “starter pack” 3 resource untuk pemula. Kasih alasan kenapa pilih itu.', tag: 'CURATED' },
+    { text: 'Coba satu trik dari video Felix, lalu cerita hasilnya di kolom komentar.', tag: 'YT' },
+    { text: 'Kasih reaksi ke 3 komentar member lain biar suasana makin ramah.', tag: 'ENERGI' },
+    { text: 'Bikin build dengan RAM 2GB yang tetap 60 FPS. Pamerin settingannya!', tag: 'CHALLENGE' },
+    { text: 'Baca news terbaru, lalu tuliskan versi singkat ala kamu di Community.', tag: 'NEWS' }
+];
+let dailyOffset = 0;
+function dailyIndex() {
+    const d = new Date();
+    const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    let h = 0;
+    for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return (h % DAILY_IDEAS.length + dailyOffset + DAILY_IDEAS.length) % DAILY_IDEAS.length;
+}
+function renderDaily() {
+    const idea = DAILY_IDEAS[dailyIndex()];
+    const txt = document.getElementById('dailyText');
+    const tag = document.getElementById('dailyTag');
+    const date = document.getElementById('dailyDate');
+    if (txt) txt.textContent = idea.text;
+    if (tag) tag.textContent = idea.tag;
+    if (date) date.textContent = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+}
+function shuffleDaily() { dailyOffset++; renderDaily(); toast('Ide baru buat hari ini 🔥'); }
+function copyDaily() {
+    const idea = DAILY_IDEAS[dailyIndex()];
+    copyLink(`${idea.text} — ${idea.tag} #FelixLab`, 'Ide disalin — lempar ke grup!');
+}
+function scrollToTop() {
+    const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+}
+let scrollTicking = false;
+function updateScrollChrome() {
+    const root = document.documentElement;
+    const max = root.scrollHeight - window.innerHeight;
+    const p = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+    root.style.setProperty('--scroll-p', p.toFixed(4));
+    document.getElementById('backTop')?.classList.toggle('show', window.scrollY > 420);
+    scrollTicking = false;
+}
+function queueScrollChrome() {
+    if (scrollTicking) return;
+    scrollTicking = true;
+    requestAnimationFrame(updateScrollChrome);
+}
+/* skeleton: bikin loading terasa cepat & nggak "web mati" di HP lemah */
+function skeletonHtml(n = 3, kind = 'post') {
+    return `<div class="skeleton-wrap ${kind}" aria-hidden="true">${
+        Array.from({ length: n }, () => '<div class="skeleton-card"><span></span><span></span><span></span></div>').join('')
+    }</div>`;
 }
 function esc(s) { if (s == null) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 /* kunci rate-limit per-aksi (klik dobel / spam) — cegah request kembar
@@ -263,14 +540,24 @@ function badgeMark(p) {
         return '<span class="badge b-green" title="Verified"><i class="fa-solid fa-circle-check"></i></span>';
     return '';
 }
-function openModal(id) { document.getElementById(id).classList.add('open'); document.body.style.overflow = 'hidden'; }
+/* kunci scroll mengikuti JUMLAH overlay yang open — dulu menutup privacy modal
+   bikin scroll kebuka lagi padahal settings modal masih terbuka */
+function syncScrollLock() {
+    document.body.style.overflow = document.querySelectorAll('.overlay.open').length ? 'hidden' : '';
+}
+function openModal(id) { document.getElementById(id)?.classList.add('open'); syncScrollLock(); }
 function closeModal(id) {
-    document.getElementById(id).classList.remove('open');
-    document.body.style.overflow = '';
+    document.getElementById(id)?.classList.remove('open');
+    syncScrollLock();
     // HEMAT STORAGE: modal resource ditutup tapi file temp belum disimpan → hapus dari bucket
     if (id === 'resourceModal' && resFile?.tmp) {
         sb?.storage.from('files').remove([resFile.path]).catch(() => {});
         resFile = null;
+    }
+    // sama untuk gambar post yang dibatalkan — jangan jadi sampah bucket attachments
+    if (id === 'postModal' && pendingPostImage?.tmp) {
+        sb?.storage.from('attachments').remove([pendingPostImage.path]).catch(() => {});
+        pendingPostImage = null;
     }
 }
 
@@ -279,6 +566,7 @@ function switchTab(tab) {
     document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
     document.getElementById('tab-' + tab)?.classList.remove('hidden');
     document.querySelectorAll('.tabbtn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    syncPostFab();
     closeCaret();
     if (sb) {
         if (tab === 'resources') {
@@ -286,7 +574,12 @@ function switchTab(tab) {
         }
         else if ((tab === 'news' || tab === 'community') && !feedLoaded[tab]) loadFeed(tab);
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);   // pindah tab = instan (smooth + animasi kartu = tersendat di HP)
+}
+
+/* FAB post: kelihatan HANYA saat tab Community aktif */
+function syncPostFab() {
+    document.getElementById('postFab')?.classList.toggle('show', activeTab === 'community');
 }
 
 /* menu user (dropdown) */
@@ -374,6 +667,15 @@ const RES_TAGS = ['SHADER', 'MOD', 'SCRIPT', 'APP', 'LAINNYA'];
 let resById = {};   // cache baris by id — biar edit tak perlu rapal DOM
 let resCache = [];  // cache baris lengkap buat filter pencarian
 let resLoaded = false; // resources sudah pernah didapat → re-render jadi quiet
+let resSearchTimer = null;
+
+/* cari resource: debounce + jangan animasi ulang tiap ketikan (dulu render per huruf) */
+function setResSearch(v) {
+    const grid = document.getElementById('resourceGrid');
+    if (grid) grid.classList.add('quiet');
+    clearTimeout(resSearchTimer);
+    resSearchTimer = setTimeout(() => { resSearchTimer = null; renderResGrid(v); }, 160);
+}
 
 function renderResGrid(query) {
     const grid = document.getElementById('resourceGrid');
@@ -436,7 +738,7 @@ async function loadResources() {
         grid.innerHTML = `<div class="empty"><i class="fa-solid fa-plug-circle-exclamation"></i><span>Layanan lagi bermasalah — tarik ke refresh nanti ya.</span></div>`;
         return;
     }
-    grid.innerHTML = '<div class="loader-line">mengambil resource…</div>';
+    grid.innerHTML = skeletonHtml(6, 'res');
     try {
         const { data, error } = await sb.from('resources').select('*').order('created_at', { ascending: false });
         if (error) throw error;
@@ -651,7 +953,7 @@ function openAuth(mode = 'login') {
             <button type="button" class="auth-tab ${mode==='login'?'active':''}" onclick="openAuth('login')">Masuk</button>
             <button type="button" class="auth-tab ${mode==='signup'?'active':''}" onclick="openAuth('signup')">Daftar</button>
         </div>
-        <button type="button" class="btn btn-ghost w-full" onclick="signInWithGoogle()">
+        <button type="button" class="btn btn-google w-full" onclick="signInWithGoogle()">
             <img src="assets/google_icon_bg.png" class="btn-ico" alt=""> Lanjut dengan Google
         </button>
         <div class="pf-or"><span>atau email</span></div>
@@ -765,7 +1067,7 @@ async function uploadPfAvatar(input) {
     const u = session.user;
     toast('Memampatkan foto…');
     try {
-        const img = await compressImage(file, 512, 0.82);   // avatar = wajah mini, 512px lebih dari cukup
+        const img = await compressImage(file, ...imageBudget('avatar'));   // wajah mini, hemat storage aktif = 384px
         const ext = (img.name.split('.').pop() || 'jpg').toLowerCase().replace(/jpeg/, 'jpg');
         const path = `${u.id}/avatar.${ext}`;              // path deterministik = SELALU nulis 1 file itu
         toast('Mengunggah foto…');
@@ -817,7 +1119,7 @@ async function saveProfile() {
 /* ============ Permissions UI ============ */
 function updatePermBadge() {
     const el = document.getElementById('permBadge');
-    const box = document.getElementById('createPostBox');
+    const fab = document.getElementById('postFab');
     document.getElementById('createNewsBtn').innerHTML = isOfficial()
         ? '<button type="button" class="btn btn-ink sm" onclick="openModal(\'newsModal\')"><i class="fa-solid fa-pen-nib"></i> Tulis news</button>'
         : '';
@@ -825,14 +1127,15 @@ function updatePermBadge() {
     if (isVerified()) {
         el.className = 'perm-badge ok';
         el.innerHTML = '<i class="fa-solid fa-circle-check"></i> kamu bisa posting';
-        box.classList.remove('off');
+        if (fab) { fab.classList.remove('locked'); fab.title = 'Buat post komunitas'; }
     } else {
         el.className = 'perm-badge warn';
         el.innerHTML = '<i class="fa-solid fa-lock"></i> posting khusus verified';
-        box.classList.add('off');
+        if (fab) { fab.classList.add('locked'); fab.title = 'Posting khusus member verified'; }
     }
     const u = me();
     document.getElementById('cpAvatar').src = u ? u.avatar : dicebear('bottts', 'Guest');
+    updateHeroGreeting();
     renderResourceAdminBtn();
 }
 
@@ -894,7 +1197,7 @@ async function loadFeed(type) {
     const quiet = feedLoaded[type];   // re-render (realtime/search) → tanpa animasi ulang
     feedLoaded[type] = true;
     box.classList.toggle('quiet', quiet);
-    box.innerHTML = '<div class="loader-line">mengambil konten…</div>';
+    box.innerHTML = skeletonHtml(3, 'post');
     try {
         feedPageState[type] = 0;
         const { data, error } = await feedQuery(type, 0);
@@ -1000,7 +1303,7 @@ async function toggleComments(pid) {
     if (sec.dataset.loaded === '1') return; // sudah pernah diambil — langsung tampil
     sec.dataset.loaded = '1';
     const feedEl = sec.querySelector('.c-feed');
-    feedEl.innerHTML = '<div class="loader-line">ngambil komentar…</div>';
+    feedEl.innerHTML = skeletonHtml(2, 'cmt');
     try {
         const { data, error } = await sb.from('comments').select('*, profiles(*)')
             .eq('post_id', pid).order('created_at', { ascending: true });
@@ -1310,7 +1613,7 @@ async function attachCommentFile(pid, input) {
         let toUpload = file;
         if (file.type.startsWith('image/') && file.type !== 'image/gif') {
             toast('Memampatkan lampiran…');
-            toUpload = await compressImage(file, 1280, 0.8);   // screenshot dibukukan 1280px webp — hemat puluhan KB/MB
+            toUpload = await compressImage(file, ...imageBudget('comment'));   // screenshot dibukukan jadi webp ringan
         }
         toast('Mengunggah lampiran…');
         const safe = (toUpload.name || file.name || 'file.bin').replace(/[^\w.\-]+/g, '_');
@@ -1353,7 +1656,62 @@ async function sharePost(pid) {
     else { try { await navigator.clipboard.writeText(txt + '\n' + url); toast('Disalin'); } catch (e) { copyLink(url, 'URL disalin'); } }
 }
 
-/* ============ Create posts ============ */
+/* ============ Create posts (dari FAB Community) ============ */
+function openPostModal() {
+    if (!session?.user) { openAuth('login'); return; }
+    if (!canPost()) { toast('Posting khusus member verified', true); return; }
+    const u = me();
+    const av = document.getElementById('cpAvatar');
+    if (av) av.src = u?.avatar || dicebear('bottts', u?.id || 'Guest');
+    document.getElementById('postText').value = '';
+    document.getElementById('postImage').value = '';
+    if (pendingPostImage?.tmp) sb?.storage.from('attachments').remove([pendingPostImage.path]).catch(() => {});
+    pendingPostImage = null;
+    renderPostFileChip();
+    openModal('postModal');
+    requestAnimationFrame(() => document.getElementById('postText')?.focus());
+}
+function renderPostFileChip() {
+    const box = document.getElementById('postFileChip');
+    if (!box) return;
+    if (!pendingPostImage) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden');
+    box.innerHTML = fileChipHtml('attachments', pendingPostImage.path, pendingPostImage.name, pendingPostImage.size, null, true)
+        + '<button type="button" class="att-x" onclick="clearPostImage()" title="Lepas gambar"><i class="fa-solid fa-xmark"></i></button>';
+}
+function clearPostImage() {
+    if (pendingPostImage?.tmp) sb?.storage.from('attachments').remove([pendingPostImage.path]).catch(() => {});
+    pendingPostImage = null;
+    renderPostFileChip();
+}
+async function uploadPostImage(input) {
+    const file = input?.files?.[0];
+    if (!file) return;
+    input.value = '';
+    if (!sb || !session?.user) { toast('Layanan/login lagi bermasalah', true); return; }
+    if (!file.type.startsWith('image/')) { toast('Yang diupload harus gambar', true); return; }
+    if (file.size > 10 * 1024 * 1024) { toast('Gambar maks 10MB', true); return; }
+    try {
+        toast('Memampatkan gambar…');
+        const out = await compressImage(file, ...imageBudget('post'));
+        toast('Mengunggah gambar…');
+        const safe = (out.name || file.name || 'image.webp').replace(/[^\w.\-]+/g, '_');
+        const path = `posts/${session.user.id}/${Date.now()}-${safe}`;
+        const { error } = await sb.storage.from('attachments').upload(path, out, {
+            contentType: out.type || file.type || undefined,
+            cacheControl: '3600'
+        });
+        if (error) throw error;
+        // ganti gambar lama → hapus yang lama (tmp) biar bucket nggak numpuk
+        if (pendingPostImage?.tmp) sb.storage.from('attachments').remove([pendingPostImage.path]).catch(() => {});
+        pendingPostImage = { path, name: file.name, size: out.size, tmp: true };
+        renderPostFileChip();
+        toast(`Gambar siap · ${fmtBytes(out.size)} — tinggal posting`);
+    } catch (e) {
+        console.error(e);
+        toast(e.message || 'Upload gambar gagal', true);
+    }
+}
 async function createPost() {
     if (!sb) { toast('Layanan lagi bermasalah', true); return; }
     if (!gateTap('create-post', 2500)) return;  // jaringan lambat: tombol dobel POST → dobel konten
@@ -1361,13 +1719,22 @@ async function createPost() {
     if (!u) { openAuth('login'); return; }
     if (!canPost()) { toast('Posting butuh status verified', true); return; }
     const content = document.getElementById('postText').value.trim();
-    const image = document.getElementById('postImage').value.trim();
-    if (!content) { toast('Isinya belum ada, nih', true); return; }
+    const url = document.getElementById('postImage').value.trim();
+    if (!content && !pendingPostImage) { toast('Isi teks atau upload gambar dulu', true); return; }
     try {
+        let image = url;
+        if (pendingPostImage) {
+            const { data } = sb.storage.from('attachments').getPublicUrl(pendingPostImage.path);
+            image = data.publicUrl;
+        }
         const { error } = await sb.from('posts').insert({ user_id: u.id, type: 'community', title: null, content, image_url: image || null });
         if (error) throw error;
+        if (pendingPostImage) pendingPostImage.tmp = false;   // sudah dipakai DB → jangan dihapus
+        pendingPostImage = null;
         document.getElementById('postText').value = '';
         document.getElementById('postImage').value = '';
+        renderPostFileChip();
+        closeModal('postModal');
         toast('Posting terkirim!');
         await loadFeed('community');
     } catch (e) { toast(e.message || 'Gagal posting', true); }
@@ -1394,7 +1761,7 @@ async function openAdmin() {
     if (!isOfficial()) return;
     openModal('adminModal');
     const list = document.getElementById('adminList');
-    list.innerHTML = '<div class="loader-line">mengumpulkan anggota…</div>';
+    list.innerHTML = skeletonHtml(3, 'cmt');
     try {
         const { data, error } = await sb.from('profiles').select('*').order('created_at', { ascending: false });
         if (error) throw error;
@@ -1451,14 +1818,33 @@ async function toggleBadge(uid, next) {
     } catch (e) { toast(e.message || 'Gagal update badge', true); }
 }
 
-/* ============ Realtime ============ */
+/* ============ Realtime ============
+   Beberapa payload masuk berdekatan → cukup satu refetch. Saat tab tersembunyi,
+   request ditunda dulu dan dijalankan begitu pengguna kembali (lebih hemat & stabil). */
+function scheduleRefresh(kind, loader) {
+    if (document.hidden) { pendingRefresh.set(kind, loader); return; }
+    clearTimeout(refreshTimers[kind]);
+    refreshTimers[kind] = setTimeout(() => {
+        refreshTimers[kind] = null;
+        loader();
+    }, 300);
+}
+function flushPendingRefresh() {
+    if (document.hidden) return;
+    pendingRefresh.forEach((loader, kind) => {
+        pendingRefresh.delete(kind);
+        const active = kind === 'resources' ? resLoaded : !!feedLoaded[kind];
+        if (active) loader();
+    });
+}
+
 function setupRealtime() {
     if (!sb || rtChannel) return;
     rtChannel = sb.channel('fx_realtime')
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, (pl) => {
             const t = pl.new?.type;
-            // feed yang belum pernah dibuka tidak perlu refetch
-            if ((t === 'news' || t === 'community') && feedLoaded[t]) loadFeed(t);
+            // feed yang belum pernah dibuka tidak perlu refetch; payload beruntun digabung
+            if ((t === 'news' || t === 'community') && feedLoaded[t]) scheduleRefresh(t, () => loadFeed(t));
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'comments' }, async (pl) => {
             const c = pl.new;

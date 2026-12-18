@@ -3,8 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f1e7">
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15151a">
+    <meta id="themeColorMeta" name="theme-color" content="#f6f1e7">
     <title>Felix Lab — Warung Komunitas</title>
     <!-- === KEAMANAN SISI-BROWSER (tanpa server) ===
          CSP membatasi: script cuma dari CDN resmi (jsDelivr) + inline handler,
@@ -13,6 +12,33 @@
     <meta name="referrer" content="no-referrer">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://bsydwicfqlfzrglvcwyf.supabase.co wss://bsydwicfqlfzrglvcwyf.supabase.co; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'">
     <script>try{if(self!==top){top.location=document.location}}catch(e){}</script>
+    <!-- === ANTI-FLASH: pilih tema SEBELUM CSS/body dirender, jadi nggak kedip putih dulu === -->
+    <script>
+    (function () {
+        var mode = 'auto';
+        try {
+            var m = document.cookie.match(/(?:^|; )fx_theme=([^;]*)/);
+            if (m) mode = decodeURIComponent(m[1]);
+            else {
+                var old = localStorage.getItem('fx_theme');   // migrasi preferensi lama
+                if (old) {
+                    mode = old;
+                    document.cookie = 'fx_theme=' + encodeURIComponent(old) + '; max-age=31536000; path=/; SameSite=Lax';
+                    localStorage.removeItem('fx_theme');
+                }
+            }
+        } catch (e) {}
+        if (['light', 'dark', 'auto'].indexOf(mode) < 0) mode = 'auto';
+        var dark = mode === 'dark' || (mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var root = document.documentElement;
+        root.dataset.themeMode = mode;
+        root.classList.toggle('theme-dark', dark);
+        root.style.colorScheme = dark ? 'dark' : 'light';
+        root.style.backgroundColor = dark ? '#0d1420' : '#f6f1e7';
+        var meta = document.getElementById('themeColorMeta');
+        if (meta) meta.setAttribute('content', dark ? '#0d1420' : '#f6f1e7');
+    })();
+    </script>
     <!-- === KINERJA: buka saluran koneksi duluan biar first load nyaris instan === -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,11 +47,16 @@
     <link rel="preconnect" href="https://bsydwicfqlfzrglvcwyf.supabase.co">
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=DM+Sans:opsz,wght@9..40,400..800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous">
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0" integrity="sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb" crossorigin="anonymous"></script>
-    <link rel="stylesheet" href="style.css?v=21">
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0" integrity="sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb" crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="style.css?v=28">
     <link rel="icon" type="image/png" href="assets/yt-profile.png">
 </head>
 <body>
+
+    <div id="scrollProgress" aria-hidden="true"></div>
+    <button type="button" id="backTop" class="back-top" onclick="scrollToTop()" aria-label="Kembali ke atas" title="Kembali ke atas">
+        <i class="fa-solid fa-arrow-up"></i>
+    </button>
 
     <div id="toast" class="toast hidden">
         <i id="toastIcon" class="fa-solid fa-circle-check"></i>
@@ -51,6 +82,9 @@
                 <button type="button" class="icon-btn" onclick="openSettings()" title="Pengaturan">
                     <i class="fa-solid fa-gear"></i>
                 </button>
+                <button type="button" class="icon-btn" id="quickBtn" onclick="openQuick()" title="Palette cepat (Ctrl/⌘ + K)">
+                    <i class="fa-solid fa-bolt"></i>
+                </button>
                 <div id="authBar" class="authbar-slot"></div>
             </div>
         </div>
@@ -62,7 +96,7 @@
         <section id="tab-home" class="tab-content">
             <div class="hero">
                 <div class="hero-copy">
-                    <div class="kicker"><span class="kicker-dot"></span> tempat nongkrong komunitas</div>
+                    <div class="kicker"><span class="kicker-dot"></span> <span id="heroGreet">tempat nongkrong komunitas</span></div>
                     <h1 class="display">Ngoprek MCPE bareng, <mark>tanpa ribet.</mark></h1>
                     <p>Update tutorial, mod &amp; script buat mobile, plus forum diskusi subscriber. Seriusan seru di sini.</p>
                     <div class="hero-cta">
@@ -103,6 +137,19 @@
                     <button type="button" class="linklike tabbtn" data-tab="resources">Ambil file <i class="fa-solid fa-arrow-right"></i></button>
                 </div>
             </div>
+
+            <!-- kartu harian: alasan buat balik lagi besok, tanpa database tambahan -->
+            <div id="dailyCard" class="card daily-card">
+                <div class="daily-top">
+                    <span class="daily-kicker"><i class="fa-solid fa-sparkles"></i> TANTANGAN HARI INI · <span id="dailyDate"></span></span>
+                    <button type="button" class="icon-btn sm" onclick="shuffleDaily()" title="Ganti ide"><i class="fa-solid fa-shuffle"></i></button>
+                </div>
+                <p id="dailyText">Muat ide hari ini…</p>
+                <div class="daily-foot">
+                    <span id="dailyTag" class="res-tag">COMMUNITY</span>
+                    <button type="button" class="linklike" onclick="copyDaily()"><i class="fa-solid fa-copy"></i> Salin ide</button>
+                </div>
+            </div>
         </section>
 
         <!-- ===== NEWS ===== -->
@@ -127,17 +174,6 @@
                     <p class="feed-sub">Posting bebas untuk member terpercaya. Yang belum verified, masih bisa baca &amp; komentar.</p>
                 </div>
                 <span id="permBadge" class="perm-badge warn"><i class="fa-solid fa-hourglass-half"></i> mengecek akses…</span>
-            </div>
-
-            <div id="createPostBox" class="card postbox">
-                <div class="postbox-row">
-                    <img id="cpAvatar" class="p-ava md" src="https://api.dicebear.com/7.x/bottts/svg?seed=Guest" alt="" onerror="this.onerror=null;this.src='assets/yt-profile.png'">
-                    <input id="postText" type="text" maxlength="500" placeholder="Mau cerita apa? (mod, build, script…)">
-                </div>
-                <div class="postbox-foot">
-                    <input id="postImage" type="url" placeholder="URL gambar lampiran (opsional)">
-                    <button type="button" class="btn btn-ink sm" onclick="createPost()"><i class="fa-solid fa-paper-plane"></i> Posting</button>
-                </div>
             </div>
 
             <div class="feed-tools">
@@ -166,7 +202,7 @@
             <div class="feed-tools">
                 <div class="search-bar">
                     <i class="fa-solid fa-magnifying-glass"></i>
-                    <input id="resSearch" type="text" placeholder="cari shader / mod / script…" oninput="renderResGrid(this.value)">
+                    <input id="resSearch" type="text" placeholder="cari shader / mod / script…" oninput="setResSearch(this.value)">
                 </div>
             </div>
             <div id="resourceGrid" class="res-grid"></div>
@@ -210,6 +246,8 @@
                     <li><code class="cookie-chip">fx_theme</code> — cookie <b>fungsional</b>: menyimpan pilihan temamu (terang/gelap/ikut HP) supaya nggak balik ke default tiap buka (365 hari). Aktif begitu kamu sendiri memilih tema — sama seperti YouTube mengingat preferensimu.</li>
                     <li><code class="cookie-chip">fx_consent</code> — catatan jawabanmu di banner cookie: diterima atau ditolak (365 hari). Cookie wajib, supaya kami tidak menanyakan hal itu berulang-ulang.</li>
                     <li><code class="cookie-chip">fx_banner</code> — tanda banner cookie sudah pernah tersaji di perangkatmu, supaya tidak muncul terus-menerus setiap reload (cookie wajib).</li>
+                    <li><code class="cookie-chip">fx_focus</code> — cookie <b>fungsional</b>: mengingat apakah kamu menyalakan Mode Fokus (tampilan tanpa dekorasi). Hanya ditulis setelah kamu sendiri mengaktifkannya.</li>
+                    <li><code class="cookie-chip">fx_saver</code> — cookie <b>fungsional</b>: mengingat pilihan Hemat Storage (kompresi gambar sebelum diunggah). Aktif secara default, bisa dimatikan kapan saja di Setelan.</li>
                     <li><code class="cookie-chip">sb-*</code> — kredensial sesi login milik Supabase Auth, supaya kamu tidak perlu login ulang setiap membuka web.</li>
                 </ul>
                 <p><b>Kontrolmu tetap penuh:</b> di Setelan (ikon ⚙️) kamu bisa mengubah jawaban banner (terima/tolak) kapan saja, atau <b>Hapus preferensi perangkat ini</b> yang menghapus semuanya seketika — termasuk tema.</p>
@@ -293,6 +331,11 @@
         <button type="button" class="tabbtn bnav" data-tab="resources"><i class="fa-solid fa-download"></i><span>Files</span></button>
     </nav>
 
+    <!-- tombol apung: HANYA muncul di tab Community -->
+    <button type="button" id="postFab" class="post-fab" onclick="openPostModal()" aria-label="Buat post komunitas" title="Buat post">
+        <i class="fa-solid fa-plus"></i>
+    </button>
+
     <!-- ===== MODAL: Settings ===== -->
     <div id="settingsModal" class="overlay">
         <div class="modal">
@@ -311,7 +354,14 @@
                     <i class="fa-solid fa-wand-magic-sparkles"></i> Ikut HP
                 </button>
             </div>
-            <p class="set-info"><i class="fa-solid fa-circle-info"></i> Pilihan disimpan di <b>cookie penyimpanan lokal</b> perangkatmu (365 hari) — buka lagi besok, tetap ingat. Mode "Ikut HP" mengikuti setting gelap/terang sistem.</p>
+            <p class="set-info"><i class="fa-solid fa-circle-info"></i><span>Pilihan disimpan di <b>cookie penyimpanan lokal</b> perangkatmu (365 hari) — buka lagi besok, tetap ingat. Mode "Ikut HP" mengikuti setting gelap/terang sistem.</span></p>
+            <button type="button" class="btn btn-ghost w-full" id="saverToggle" onclick="toggleSaver()">
+                <i class="fa-solid fa-leaf"></i> Hemat Storage: <b id="saverLabel">AKTIF</b>
+            </button>
+            <p class="set-info"><i class="fa-solid fa-circle-info"></i><span>Gambar dikompres sebelum naik ke bucket, dan file yang dibatalkan langsung dibersihkan. Semua fitur upload tetap ada — cuma sampahnya yang berkurang.</span></p>
+            <button type="button" class="btn btn-ghost w-full" onclick="closeModal('settingsModal'); openQuick()">
+                <i class="fa-solid fa-bolt"></i> Palette cepat <span class="mono" style="font-size:11px;opacity:.7">Ctrl/⌘ + K</span>
+            </button>
             <label class="field-lbl">Privasi &amp; data</label>
             <p id="consentStatus" class="set-info" style="margin:0 0 8px"></p>
             <div class="consent-act" style="margin-bottom:8px">
@@ -327,11 +377,50 @@
         </div>
     </div>
 
+    <!-- ===== MODAL: Palette Cepat (Ctrl/⌘ + K) — murni client-side ===== -->
+    <div id="quickModal" class="overlay">
+        <div class="modal">
+            <button type="button" class="modal-x" aria-label="Tutup" onclick="closeModal('quickModal')"><i class="fa-solid fa-xmark"></i></button>
+            <p class="modal-kicker">AKSI CEPAT</p>
+            <h3 class="modal-title">Mau ke mana?</h3>
+            <div class="search-bar quick-search">
+                <i class="fa-solid fa-bolt"></i>
+                <input id="quickInput" type="text" placeholder="cari aksi…" autocomplete="off" oninput="setQuickSearch(this.value)">
+            </div>
+            <div id="quickList" class="quick-list"></div>
+            <p class="set-info"><i class="fa-solid fa-circle-info"></i><span><b>↑↓</b> pilih · <b>Enter</b> jalankan · <b>Esc</b> tutup. Bisa dipanggil kapan saja lewat <b>Ctrl/⌘ + K</b> atau tombol petir di header.</span></p>
+        </div>
+    </div>
+
+    <!-- ===== MODAL: Bikin post komunitas (dipanggil FAB) ===== -->
+    <div id="postModal" class="overlay">
+        <div class="modal">
+            <button type="button" class="modal-x" aria-label="Tutup" onclick="closeModal('postModal')"><i class="fa-solid fa-xmark"></i></button>
+            <p class="modal-kicker">COMMUNITY</p>
+            <h3 class="modal-title">Bikin post</h3>
+            <div class="postbox-row">
+                <img id="cpAvatar" class="p-ava md" src="https://api.dicebear.com/7.x/bottts/svg?seed=Guest" alt="" onerror="this.onerror=null;this.src='assets/yt-profile.png'">
+                <textarea id="postText" rows="4" maxlength="500" placeholder="Mau cerita apa? (mod, build, script…)"></textarea>
+            </div>
+            <div class="post-upload-row">
+                <button type="button" class="btn btn-ghost sm" onclick="document.getElementById('postFile').click()">
+                    <i class="fa-solid fa-image"></i> Upload dari galeri
+                </button>
+                <input id="postFile" type="file" accept="image/*" class="hidden" onchange="uploadPostImage(this)">
+            </div>
+            <div id="postFileChip" class="att-chip hidden"></div>
+            <label class="field-lbl">Atau tempel URL gambar</label>
+            <input id="postImage" type="url" placeholder="https://… (opsional)">
+            <button type="button" class="btn btn-ink w-full" onclick="createPost()"><i class="fa-solid fa-paper-plane"></i> Posting</button>
+            <p class="set-info"><i class="fa-solid fa-leaf"></i><span>Foto dari galeri dikompres dulu supaya kuota Supabase nggak boros. Batal = file langsung dibersihkan.</span></p>
+        </div>
+    </div>
+
     <!-- ===== MODAL: Auth ===== -->
     <div id="authModal" class="overlay">
         <div class="modal">
             <button type="button" class="modal-x" aria-label="Tutup" onclick="closeModal('authModal')"><i class="fa-solid fa-xmark"></i></button>
-            <div id="authBody"></div>
+            <div id="authBody" class="auth-body"></div>
         </div>
     </div>
 
@@ -421,6 +510,6 @@
 
     <!-- tray emoji reaksi (Discord-style) -->
     <dialog id="rx-tray"></dialog>
-    <script src="app.js?v=21"></script>
+    <script src="app.js?v=28"></script>
 </body>
 </html>
